@@ -585,7 +585,7 @@ dependencies = [
 
 [[package]]
 name = "sockrelay-client"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "clap",
  "libc",
@@ -599,7 +599,7 @@ dependencies = [
 
 [[package]]
 name = "sockrelay-server"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "clap",
  "librelay",
