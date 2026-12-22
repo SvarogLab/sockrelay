@@ -1,42 +1,69 @@
 # The workspace is checked on Linux, and the server's named-pipe side, which only compiles for
-# Windows, on Windows. A merged `chore: release vX` commit is tagged and released with the client
-# for Linux and the server for Windows, each built on its own arch's runner.
+# Windows, on Windows. Only a merged release PR is built, the client for Linux and the server for
+# Windows, each on its own arch's runner, then tagged and released.
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+  # cargo audit depends on the advisory database, not on the commit.
   schedule:
     - cron: "0 6 * * *"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
-  rust:
-    uses: SvarogLab/.github/.github/workflows/rust.yml@v3.2
+  checks:
+    uses: SvarogLab/.github/.github/workflows/rust.yml@v4.1.0
+
+  windows:
+    uses: SvarogLab/.github/.github/workflows/windows.yml@v4.1.0
+    with:
+      args: -p sockrelay-server
+
+  release-commit:
+    if: github.event_name == 'push'
+    uses: SvarogLab/.github/.github/workflows/release-commit.yml@v4.1.0
+
+  build:
+    needs: [release-commit, checks, windows]
+    if: needs.release-commit.outputs.version != ''
+    uses: SvarogLab/.github/.github/workflows/rust-build.yml@v4.1.0
     with:
       binaries: sockrelay-client
       build-args: -p sockrelay-client
-      windows-args: -p sockrelay-server
-      windows-binaries: sockrelay-server
+
+  windows-build:
+    needs: [release-commit, checks, windows]
+    if: needs.release-commit.outputs.version != ''
+    uses: SvarogLab/.github/.github/workflows/windows-build.yml@v4.1.0
+    with:
+      binaries: sockrelay-server
+      build-args: -p sockrelay-server
 
   tag:
-    needs: rust
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    uses: SvarogLab/.github/.github/workflows/tag-release.yml@v3.2
-    permissions:
-      contents: write
-
-  release:
-    needs: tag
-    if: needs.tag.outputs.tag != ''
-    uses: SvarogLab/.github/.github/workflows/release.yml@v3.2
+    needs: [release-commit, build, windows-build]
+    uses: SvarogLab/.github/.github/workflows/tag-release.yml@v4.1.0
     permissions:
       contents: write
     with:
-      tag: ${{ needs.tag.outputs.tag }}
+      version: ${{ needs.release-commit.outputs.version }}
+
+  release:
+    needs: [release-commit, tag]
+    uses: SvarogLab/.github/.github/workflows/release.yml@v4.1.0
+    permissions:
+      contents: write
+    with:
+      tag: ${{ needs.release-commit.outputs.version }}
+      latest: ${{ needs.release-commit.outputs.latest == 'true' }}
+      prerelease: ${{ needs.release-commit.outputs.prerelease == 'true' }}
       download-binaries: true
       prepare: |
         cp binaries/amd64/release/sockrelay-client sockrelay-client-linux-amd64
